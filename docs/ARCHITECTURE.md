@@ -24,174 +24,25 @@ The architecture deviates from pure pipe-and-filter in three ways:
 
 ## Diagram
 
-The architecture is shown as three views: the prediction path, the fit/persist/reload flow, and the evaluation branches.
+The architecture is shown as a single vertical/side-branching flow covering offline fitting, the `model.pkl` bundle, the five-stage **Prediction path** (with dashed control signal `f`), `predictions.csv`, and the dashed **Evaluation suite** side branch.    
+<img width="1346" height="1306" alt="image" src="https://github.com/user-attachments/assets/c3967551-fee3-4a24-816c-954d47256c4b" />
 
-### A. Prediction path
-
-```mermaid
-flowchart LR
-    inputs[(Test / new feature data)]
-    bundle[(In-memory fitted bundle)]
-    predict["predict_energy<br/>prediction orchestrator"]
-    s1["Stage 1: Data Cleaning<br/>sanitize invalid / impossible values"]
-    s2["Stage 2: Regime Detection<br/>schedule residual statistic"]
-    f(("Mixing weight f"))
-    s3["Stage 3: Adaptive Gap Imputation<br/>adapted LightGBM x2 + MLP; train-only LightGBM"]
-    s4["Stage 4: Pooled Ridge Regression<br/>harmonic time + building intercepts"]
-    linear["Linear-guess models<br/>one Ridge set per missing pattern"]
-    s5["Stage 5: Calibration + clip<br/>gap correction, then target-range clipping"]
-    predictions[(predictions.csv)]
-
-    inputs --> predict --> s1
-    s1 -->|"sanitized rows"| s2
-    s1 -->|"sanitized rows"| s3
-    s3 -->|"imputed features"| s4
-    s4 -->|"Ridge predictions"| s5
-    s1 -->|"gap mask"| s5
-    s5 --> predictions
-
-    bundle -->|"sched"| s2
-    bundle -->|"imputers"| s3
-    bundle -->|"full Ridge"| s4
-    bundle -->|"linear"| linear
-    bundle -->|"s_extra + y_range"| s5
-    linear -->|"linear reference p3"| s5
-
-    s2 -.-> f
-    f -.-> s3
-    f -.-> s5
-
-    classDef data fill:#e8f1fb,stroke:#336699,stroke-width:1px;
-    classDef stage fill:#eaf5e9,stroke:#438443,stroke-width:1px;
-    classDef control fill:#fff4d6,stroke:#ad7b00,stroke-width:1px;
-    class inputs,bundle,predictions data;
-    class predict,s1,s2,s3,s4,linear,s5 stage;
-    class f control;
-```
-
-**Legend:** Solid arrows carry feature data, the gap mask, fitted bundle components, or predictions. Dashed arrows carry the shared control value `f`. Cylinders are data/artifact nodes; rounded rectangles are processing components; the circle is a control value. Stage 2 produces only `f`; Stages 2 and 3 both read the sanitized rows.
-
-### B. Fit, persistence, and reload
-
-```mermaid
-flowchart LR
-    train[(Labeled training data)]
-    test[(Unlabeled test inputs)]
-    fit["fit_bundle<br/>fits Ridge, linear-gap, imputers, sched; stores S_EXTRA"]
-    bundle[(Fitted bundle)]
-    model[(model.pkl)]
-    predict["predict_energy"]
-    original[(Original test predictions)]
-    reload["pickle.load in-process<br/>same kernel"]
-    bundle2[(bundle2)]
-    predict2["predict_energy on test features"]
-    p2[(Reloaded predictions p2)]
-    equal["np.array_equal<br/>p2 == original predictions"]
-    robustness["Section 7 robustness checks"]
-    whatif["Section 8 what-if widget"]
-
-    train --> fit
-    test -->|"unlabeled input features"| fit
-    fit --> bundle
-    bundle -->|"pickle.dump"| model
-    bundle --> predict
-    test --> predict
-    predict --> original
-    model -->|"pickle.load"| reload
-    reload --> bundle2
-    test --> predict2
-    bundle2 --> predict2
-    predict2 --> p2 --> equal
-    original -->|"comparison reference only"| equal
-    bundle2 --> robustness
-    bundle2 --> whatif
-
-    classDef data fill:#e8f1fb,stroke:#336699,stroke-width:1px;
-    classDef stage fill:#eaf5e9,stroke:#438443,stroke-width:1px;
-    classDef evaluation fill:#f3eafa,stroke:#76519a,stroke-width:1px;
-    class train,test,bundle,model,original,bundle2,p2 data;
-    class fit,predict,reload,predict2 stage;
-    class equal,robustness,whatif evaluation;
-```
-
-**Legend:** Solid arrows show fitting inputs, bundle persistence/reload, and prediction/equality-check flow. Cylinders are input data, model/prediction artifacts, or bundles. Rounded rectangles are fitting and prediction operations; purple rectangles are checks/demos. The reload branch compares `p2` to the original prediction output and does not write `predictions.csv`.
-
-### C. Evaluation and analysis branches
-
-```mermaid
-flowchart LR
-    train[(Training data)]
-    test[(Public test data)]
-    eda["EDA and quality checks"]
-    sec3["Section 3 regime analysis"]
-    sched[(Section 3 schedule models<br/>sched_a)]
-    cv["Section 4 complete-row 5-fold CV"]
-    held[(Held-out public-test rows<br/>Xc_test)]
-    simulate["Section 5 gap simulation<br/>fit_bundle per fold"]
-    bundles[(BUNDLES_TESTLIKE)]
-    detector["Detector-size experiment"]
-    stress["Section 5 15% / 30% masking stress tests"]
-    refit["Section 7 unseen-building refit<br/>fit_bundle without BUS_B"]
-    unseen["Section 7 unseen-building RMSE check"]
-
-    train --> eda
-    test --> eda
-    train --> sec3
-    test --> sec3
-    sec3 --> sched
-    train --> cv
-    train -->|"fit folds"| simulate
-    test -->|"unlabeled fold inputs"| simulate
-    test --> held
-    held --> simulate
-    simulate --> bundles
-    sched --> detector
-    train -->|"held_part"| detector
-    test -->|"Xc_test"| detector
-    bundles --> stress
-    held --> stress
-    train --> refit
-    test --> refit
-    refit --> unseen
-    train -->|"held-out BUS_B rows"| unseen
-
-    classDef data fill:#e8f1fb,stroke:#336699,stroke-width:1px;
-    classDef stage fill:#eaf5e9,stroke:#438443,stroke-width:1px;
-    classDef evaluation fill:#f3eafa,stroke:#76519a,stroke-width:1px;
-    class train,test,held,bundles,sched data;
-    class eda,sec3,cv,simulate,detector,stress,unseen evaluation;
-    class refit stage;
-```
-
-**Legend:** Solid arrows show evaluation inputs and outputs. CSVs, held-out rows, schedule-model artifacts, and retained simulation bundles are cylinders. Rounded purple rectangles are analysis/evaluation branches; the green refit box is a fitted evaluation component. None of these branches is inserted into the final prediction path.
 
 ## Components
 
 | Component | Responsibility | Inputs | Outputs | Evidence |
 |---|---|---|---|---|
-| Raw training CSV | Supply labeled rows for analysis and fitting. | `Track 1 Training Dataset.csv`. | `train` DataFrame with `energy_usage`. | Setup cell: `TRAIN_FILE`, `pd.read_csv`. |
-| Raw test CSV / features | Supply public test features for imputer adaptation, prediction, and stress analysis. | `Track 1 Testing Dataset.csv`; Section 8 also constructs new feature rows. | `test` DataFrame / feature rows. | Setup cell: `TEST_FILE`, `pd.read_csv`; Section 8 “Try it yourself: what-if energy predictor” (`row` construction). |
-| EDA and quality checks | Inspect distributions, missingness, correlations, duplicates, ranges, and category consistency. | Raw train and test data. | Diagnostic charts/tables. | Section 1 “Explore the data (EDA)”: `miss`, `rows_any`, `desc`, `curve`, `corr`; Section 1b “Data quality checks”: `dq`, `z`. |
-| Section 3 regime analysis | Compare train/test separability and spread; measure schedule predictability and gap clustering. | Sanitized train/test data. | Adversarial AUC, within-building spread ratios, regime statistics, gap-clustering summaries. | Section 3 “Train and test are different regimes”: `cross_val_predict`, `A`, `p_adv`, `std_ratio`, `sched_a`, `regime_statistic`, `gap_table`. |
-| `predict_energy` orchestrator | Run cleaning, regime detection, imputation, Ridge prediction, calibration, and clipping for an input batch. | DataFrame and fitted bundle. | Prediction vector, optionally regime info. | Section 2 toolkit, “Predictor”: `predict_energy`. |
-| Stage 1: Data Cleaning | Coerce numeric features; replace invalid/out-of-range values with missing; normalize day and building names. | Raw feature rows. | Sanitized DataFrame. | Section 2 toolkit, “Cleaning”: `sanitize`, `VALID`. |
-| Stage 2: Regime Detection | Fit schedule models, estimate standardized residual noise, and produce `f`; insufficient evidence (fewer than 150 usable rows) defaults to test-like. | Sanitized features; fitted schedule bundle. | Schedule detector, statistic, usable-row count, `f`. | Section 2 toolkit, “Regime detector”: `fit_schedule_models`, `regime_statistic`, `regime_weight`. |
-| Stage 3: Adaptive Gap Imputation | Fit and apply missing-pattern imputers; blend adapted and train-only predictions with `f`. Adapted imputers use feature columns only, never test target labels. | Train feature inputs, unlabeled test feature inputs, rows to impute, `f`. | Imputed feature rows and fitted imputer bundle. | Section 2 toolkit, “Stage 1 — imputers”: `MEMBERS`, `imputer_combos`, `fit_imputers`, `impute`. |
-| Stage 4: Pooled Ridge Regression | Fit/predict type-pooled Ridge models with harmonic time features and building-specific intercepts; use fallback for unseen buildings/types. | Imputed inputs and training target. | Fitted full Ridge models and predictions. | Section 2 toolkit, “Stage 2 — the Ridge”: `smooth_time`, `bld_dummies`, `fit_ridge_models`, `fit_full_ridge`, `predict_ridge_models`, `predict_full_ridge`. |
-| Linear-guess models | Fit one Ridge model set per missing-pattern code; provide reference predictions for calibration. | Training rows and observed-input pattern. | Pattern-specific linear guess predictions/models. | Section 2 toolkit, “Stage 2 — the Ridge”: `fit_linear_guess`, `predict_linear_guess`. |
-| Stage 5: Calibration | For gap rows, apply `p[gap] = p3 + (1.0 + s_extra * f) * (p[gap] - p3)`. This scales the difference from the linear guess `p3` toward the imputed Ridge prediction; it does not replace that prediction with `p3`. | Ridge predictions, gap mask, linear-guess predictions, `f`, `s_extra`. | Corrected predictions before clipping. | Section 2 toolkit, “Predictor”: `S_EXTRA`, `predict_energy`. |
-| Target-range clipping | Clip every row's prediction to the fitted target bounds. | Predictions; training `energy_usage` minimum/maximum. | Predictions in `(0.5 × min, 1.5 × max)`. | Section 2 toolkit, “Predictor”: `predict_energy` (`np.clip`), `fit_bundle` (`y_range`). |
-| `fit_bundle` orchestrator | Call `fit_full_ridge`, `fit_linear_guess`, `fit_imputers`, and `fit_schedule_models`; store building metadata, target range, and `S_EXTRA`. | Labeled training DataFrame and public-test feature DataFrame (features only for adapted imputers). | Complete in-memory bundle. | Section 2 toolkit, “Predictor”: `fit_bundle`. |
-| Complete-row 5-fold CV | Compare baselines and pooled Ridge on complete training rows; ablate dummy vs smooth time features. | Complete labeled training rows. | RMSE/MAE/R² and ablation results. | Section 4 “Rows with no gaps”: `folds_c`, `report`, `oof_full`, `time_dummies`, `abl`. |
-| Gap-pattern simulation | Apply public-test missingness patterns to held-out complete rows; compare imputers and correction strategies in train-like/test-like regimes. | Held-out rows, gap-pattern frequencies, test input features. | Extra squared-error results; retained `BUNDLES_TESTLIKE`. | Section 5 “Rows with gaps”: `real_patterns`, `simulate`, `folds_testlike`, `folds_trainlike`, `BUNDLES_TESTLIKE`. |
-| Detector-size experiment | Measure regime classification reliability on subsets of different sizes. | `sched_a`, `held_part`, `Xc_test`. | Detector statistic/error summary by sample size. | Section 5: detector-size loop over `[30, 100, 300, 1000]` using `regime_statistic`. |
-| 15%/30% masking stress tests | Evaluate synthetic independent missingness at 15% and 30% per numeric input. | `BUNDLES_TESTLIKE`, held-out public-test rows. | Stress metrics by imputation approach and masking rate. | Section 5: `mask_rate`, `stress`. |
-| Unseen-building refit and RMSE check | Refit the bundle after removing `BUS_B`, then score the held-out building's rows. | Training data without `BUS_B`, test input frame, held-out `BUS_B` rows. | Refit bundle and unseen-building RMSE. | Section 7 “Robustness spot checks”: `hold`, `keep`, `b_ub`, `rows_hold`. |
-| Model persistence | Serialize the final fitted bundle. | Final bundle. | `model.pkl`. | Section 6 “Final fit, predictions and the saved model”: `pickle.dump`. |
-| Prediction writer | Write final test predictions with IDs. | Test DataFrame; predictions from `predict_energy(test, bundle)` with the in-memory bundle. | `predictions.csv` with `id` and `prediction`. | Section 6: `test_pred`, `submission`, `submission.to_csv`. |
-| Reload check | Reload the saved bundle in the same kernel and assert exact prediction equality. | `model.pkl`, test features, original predictions. | `bundle2`; equality assertion. | Section 6: `pickle.load`, `bundle2`, `np.array_equal`. |
-| Robustness checks | Predict on normal, extreme, invalid, text, dirty-category, missing, and unseen-building cases. | `bundle2`, test-derived synthetic rows. | Finite prediction table and single-row regime info. | Section 7: `cases`, `chk`, single-row `predict_energy` call. |
-| What-if widget | Allow interactive scenario predictions while selecting known/missing inputs. | Widgets' building, schedule, weather, occupancy, previous usage; `bundle2`. | Displayed energy prediction. | Section 8: `update`, widget observers, `predict_energy`. |
+| Training data | Supply labeled training rows for the offline fit phase. | `Track 1 Training Dataset.csv`. | Labeled training rows for `Model trainer`. | Setup cell: `TRAIN_FILE`, `pd.read_csv`. |
+| Test / new data | Supply feature rows for offline imputer adaptation and the prediction path. | `Track 1 Testing Dataset.csv`; Section 8 also constructs new feature rows. | Unlabeled feature rows for `Model trainer` and `1. Data cleaning`. | Setup cell: `TEST_FILE`, `pd.read_csv`; Section 8 “Try it yourself: what-if energy predictor” (`row` construction). |
+| Model trainer | Fit models offline from training data and test feature rows and emit fitted models. | Labeled training data and test feature rows. | Fitted models to `Model bundle` (`model.pkl`). | Section 2 toolkit, “Predictor”: `fit_bundle`. |
+| Model bundle | Persist and supply fitted model components to the prediction path. | Fitted models from `Model trainer` (`model.pkl`). | Fitted components for `Prediction path`. | Section 2 toolkit, “Predictor”: `fit_bundle`, `pickle.dump`, `pickle.load`. |
+| 1. Data cleaning | Sanitize incoming feature rows by turning invalid/impossible values into missing values. | Raw test/new feature rows. | Cleaned feature rows for `2. Regime detection` and `3. Gap imputation`. | Section 2 toolkit, “Cleaning”: `sanitize`, `VALID`. |
+| 2. Regime detection | Detect data regime and produce mixing weight `f` (control signal). | Cleaned feature rows. | Mixing weight `f` to `3. Gap imputation` and `5. Calibration`. | Section 2 toolkit, “Regime detector”: `fit_schedule_models`, `regime_statistic`, `regime_weight`. |
+| 3. Gap imputation | Impute missing values by blending imputers according to control signal `f`. | Cleaned feature rows, fitted imputer models, mixing weight `f`. | Imputed feature rows for `4. Ridge predictor`. | Section 2 toolkit, “Stage 1 — imputers”: `MEMBERS`, `imputer_combos`, `fit_imputers`, `impute`. |
+| 4. Ridge predictor | Predict energy using a Ridge model pooled by building type. | Imputed feature rows and fitted Ridge models. | Ridge predictions for `5. Calibration`. | Section 2 toolkit, “Stage 2 — the Ridge”: `smooth_time`, `bld_dummies`, `fit_ridge_models`, `fit_full_ridge`, `predict_ridge_models`, `predict_full_ridge`. |
+| 5. Calibration | Apply gap-row correction scaled by control signal `f` to produce final predictions. | Ridge predictions, gap information, mixing weight `f`. | Final predictions to `Predictions` (`predictions.csv`). | Section 2 toolkit, “Predictor”: `S_EXTRA`, `predict_energy`. |
+| Predictions | Store output batch predictions generated by the prediction path. | Calibrated predictions from `5. Calibration`. | `predictions.csv`. | Section 6: `test_pred`, `submission`, `submission.to_csv`. |
+| Evaluation suite | Run offline evaluation and validation branches alongside the pipeline. | Training/test data, fitted components/models. | CV, gap simulation, and stress-test results. | Sections 3–5 & 7: `report`, `simulate`, `stress`, `b_ub`, `cases`, `chk`.
 
 ## Supporting files
 
