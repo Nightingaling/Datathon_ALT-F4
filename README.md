@@ -1,22 +1,14 @@
 # Smart Campus Energy Prediction — NTU DATATHON 2026 (Top 10 Finalist)
 
-[![NTU DATATHON 2026](https://img.shields.io/badge/NTU_DATATHON-2026-blue)]
-[![Track 1](https://img.shields.io/badge/Track_1-Sustainability-green)]
-[![Team](https://img.shields.io/badge/Team-ALT--F4-red)]
+[![NTU DATATHON 2026](https://img.shields.io/badge/NTU_DATATHON-2026-blue)](#)
+[![Track 1](https://img.shields.io/badge/Track_1-Sustainability-green)](#)
+[![Team](https://img.shields.io/badge/Team-ALT--F4-red)](#)
 [![Jupyter Notebook](https://img.shields.io/badge/Jupyter-Notebook-orange)](./track1_energy_solution.ipynb)
 [![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 **Team ALT-F4 | Track 1: Sustainability (Smart Campus Analytics)**  
 **Datathon organized by Deep Learning Week (MLDA@EEE, Nanyang Technological University), 3–4 October 2026**  
 **Top 10 Finalist — out of 140 teams / 450+ participants**
-
-## Team
-
-**Team ALT-F4**  
-Robert Lim Zhi Hao:  
-Robin Teoh Yan Quan:  
-Ian Tan:  
-Liu Tian Ren:   
 
 ## Executive Summary
 
