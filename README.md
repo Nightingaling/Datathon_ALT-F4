@@ -1,141 +1,110 @@
-# Datathon ALT-F4 — Smart Campus Energy Prediction
+# Smart Campus Energy Prediction — NTU DATATHON 2026 (Top 10 Finalist)
 
-This repository contains a Jupyter Notebook submission for the **Track 1: Sustainability** challenge at a smart-campus datathon. The project develops a regression model that predicts a campus facility’s energy consumption using historical usage data, environmental conditions, occupancy information, and time-based patterns.
+[![NTU DATATHON 2026](https://img.shields.io/badge/NTU_DATATHON-2026-blue)](#)
+[![Track 1](https://img.shields.io/badge/Track_1-Sustainability-green)](#)
+[![Team](https://img.shields.io/badge/Team-ALT--F4-red)](#)
+[![Jupyter Notebook](https://img.shields.io/badge/Jupyter-Notebook-orange)](./track1_energy_solution.ipynb)
+[![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-The notebook is intended to translate energy-usage patterns into actionable campus sustainability insights, such as identifying periods of unusually high consumption and helping facilities teams plan demand reduction.
+**Team ALT-F4 | Track 1: Sustainability (Smart Campus Analytics)**  
+**24-hour datathon organized by Deep Learning Week (MLDA@EEE, Nanyang Technological University), 3–4 October 2026**  
+**Top 10 Finalist — out of 140 teams / 450+ participants**
 
-## Problem Overview
+## Executive Summary
 
-Campus buildings consume energy according to complex interactions between:
+This project predicts continuous `energy_usage` for 12 campus buildings across 8 building types. The supervised regression task uses 8,000 training rows and 3,000 test rows, with `hour`, `weekday`, `month`, `temperature`, `humidity`, `occupancy`, and `previous_usage` as inputs.
 
-- Building usage and occupancy
-- Indoor and outdoor environmental conditions
-- Weather and seasonal effects
-- Time of day and day of week
-- Historical consumption trends
-- Special events or irregular operating patterns
+**Core discovery — regime shift:** Exploratory analysis showed that the test set operates under a substantially noisier regime than training data:
 
-The goal is to predict the next or future continuous energy-consumption value from labelled and unlabelled datasets. This is a supervised regression task rather than a classification task.
+- Missing inputs increased from **6% to 18%**.
+- Missingness becomes clustered across multiple columns.
+- Input spread is **20–30% wider** in the test set.
+- Schedule-based prediction error is **1.6–1.8× higher** in the test set.
 
-## Repository Contents
+The underlying energy signal is largely additive, so a regularized linear model avoids the overfitting seen with more flexible ensembles. Pairing a pooled Ridge model with regime-aware imputation produced the strongest and most robust validation result.
+
+## Methodology
+
+### Five-Stage Pipeline
+
+**Stage 1 — Data Cleaning**  
+Standardized invalid or impossible entries, including negative occupancy and invalid timestamps, as missing values while retaining valid extremes.
+
+**Stage 2 — Regime Detection**  
+Built schedule-based diagnostic models to score incoming data noise as approximately **1.0 train-like** or **1.65 test-like**, with **<1.2% misclassification on 100+ rows**. This score defines the mixing weight `f`.
+
+**Stage 3 — Adaptive Gap Imputation**  
+Blended train-only and test-adapted imputers using weight `f`:
+
+- 2 LightGBM imputers
+- 1 small neural network
+
+The blended imputers estimate missing inputs before the energy regression stage.
+
+**Stage 4 — Pooled Ridge Regression**  
+Replaced 43 sparse time dummy variables with 7 smooth harmonic sine/cosine features plus weekend indicators. Buildings are pooled by type and assigned building-specific intercepts.
+
+**Stage 5 — Calibration**  
+Applied a **1.15× correction scaling** to gap rows under test-like regimes to counteract imputer over-smoothing.
+
+## Results & Evaluation
+
+### Complete-Row 5-Fold Cross-Validation
+
+| Model | RMSE | MAE | R² |
+|---|---:|---:|---:|
+| Global Mean | 18.48 | — | — |
+| Building Mean | 13.21 | — | — |
+| Copy Previous Usage | 6.41 | — | — |
+| Random Forest | 3.82 | — | — |
+| Linear Regression | 3.64 | — | — |
+| LightGBM | 3.29 | — | — |
+| Ridge (Dummy Time) | 3.10 | — | — |
+| **Final Pooled Ridge (Harmonic Time)** | **3.01** | **2.38** | **0.974** |
+
+### Missing-Value Robustness
+
+Adaptive gap handling reduced extra squared error from missing inputs:
+
+- **Test-like data:** 4.27 → **2.00**
+- **Train-like data:** 1.55 → **1.14**
+
+### Public Leaderboard
+
+- **Public leaderboard RMSE:** **3.21**
+- Improvement from **3.39** baseline RMSE
+- **100% deterministic reproduction** across all 3,000 test predictions
+
+## Repository Structure
 
 | File | Description |
 |---|---|
-| `track1_energy_solution.ipynb` | End-to-end data analysis and energy-consumption prediction solution |
-| `README.md` | Project overview and setup information |
-
-## Solution Summary
-
-The notebook follows a standard machine-learning workflow:
-
-1. Load the labelled training dataset and unlabelled test dataset.
-2. Inspect features, distributions, missing values, and temporal structure.
-3. Clean and prepare the available data.
-4. Engineer features that capture time, seasonality, and usage behavior.
-5. Train and compare regression models.
-6. Evaluate model performance using prediction error metrics.
-7. Generate predictions for the test dataset.
-8. Analyze model errors and prediction quality.
-9. Record reusable insights for campus energy management.
-
-## Modeling Approach
-
-The implementation is designed around the datathon rubric:
-
-- **Regression methodology:** Predict continuous energy-consumption values.
-- **Temporal patterns:** Incorporate hourly, daily, weekly, and seasonal relationships.
-- **Feature engineering:** Transform raw building, environmental, occupancy, and timestamp attributes into useful model inputs.
-- **Error analysis:** Study prediction residuals and identify where the model performs poorly.
-- **Practical applicability:** Produce outputs that can support facilities planning and energy-saving decisions.
-- **Technical clarity:** Use notebook sections to explain assumptions, preprocessing choices, and model comparisons.
-
-## Evaluation
-
-Model performance is measured primarily with regression metrics such as:
-
-- Root Mean Squared Error, or RMSE
-- Mean Absolute Error, or MAE
-- Possibly \(R^2\) or Mean Absolute Percentage Error, depending on the final submission requirements
-
-In the judging scenario, model performance accounts for 60 percent of the first-round score, while the technical proposal accounts for 40 percent. The solution should therefore balance predictive accuracy with a clear explanation of the methodology.
-
-## Example Workflow
-
-Open `track1_energy_solution.ipynb` and run the cells in order. A typical execution sequence is:
-
-1. Import required Python libraries.
-2. Load the supplied training and test data.
-3. Inspect schema and data quality.
-4. Preprocess missing or inconsistent values.
-5. Create time and environmental features.
-6. Split the training data for validation.
-7. Fit candidate regression models.
-8. Compare validation metrics.
-9. Retrain the selected model.
-10. Export test predictions.
+| `track1_energy_solution.ipynb` | End-to-end EDA, cleaning, feature engineering, imputation, validation, and prediction notebook |
+| `Track1_Technical_Report_v2.pdf` | Technical report documenting the solution and campus sustainability implications |
+| `requirements.txt` | Python dependencies for reproducing the notebook |
+| `assets/pipeline_results.png` | Pipeline and evaluation result visualization |
+| `README.md` | Project overview, methodology, setup, and reproducibility guide |
 
 ## Installation
 
-A recent Python 3 environment is recommended. Install the notebook dependencies typically used for this workflow:
+```bash
+pip install -r requirements.txt
+```
+
+## Reproduction
 
 ```bash
-pip install numpy pandas matplotlib seaborn scikit-learn jupyter
+jupyter notebook track1_energy_solution.ipynb
 ```
 
-Additional libraries may be required if the notebook includes gradient-boosting or other specialized models.
+Run the notebook from the beginning. It loads the supplied training and test data, executes the five-stage pipeline, trains the final pooled Ridge model, and generates 3,000 deterministic test predictions.
 
-## Usage
+## Real-World Campus Sustainability Impact
 
-Launch Jupyter Notebook:
+- **Peak-demand scheduling:** Forecasts can shift heating, cooling, and flexible operations away from expected high-demand periods.
+- **Sensor-outage resilience:** Regime detection and adaptive imputation preserve useful forecasts when environmental or occupancy sensors provide incomplete readings.
+- **Anomaly detection:** Persistent deviations between predicted and actual consumption can flag equipment faults, control issues, or abnormal occupancy patterns.
 
-```bash
-jupyter notebook
-```
+## License
 
-Then open:
-
-```text
-track1_energy_solution.ipynb
-```
-
-Run all cells from the beginning. Confirm that the expected datasets are placed in the paths referenced by the notebook before generating predictions.
-
-## Data Requirements
-
-The solution expects:
-
-- A labelled training dataset containing historical energy-consumption values
-- An unlabelled test dataset containing the features needed for prediction
-- One or more timestamp fields
-- Building usage, occupancy, or environmental variables
-- A consistent target column for energy consumption
-
-Actual column names and dataset paths may need to match the input files supplied for the datathon.
-
-## Deliverables
-
-A complete submission should include:
-
-- Trained or reproducible regression methodology
-- Test-set energy predictions
-- Feature and preprocessing documentation
-- Model-comparison results
-- Error and residual analysis
-- Recommendations for real-world campus use
-- A clear explanation of assumptions and limitations
-
-## Sustainability Applications
-
-The predicted consumption profile could help an institution:
-
-- Identify high-energy periods
-- Schedule equipment more efficiently
-- Detect unusual consumption behavior
-- Compare performance across buildings or zones
-- Plan occupancy-aware operating policies
-- Set realistic efficiency and emissions targets
-- Support data-driven investment in energy infrastructure
-
-## Current Repository State
-
-The repository currently contains the notebook solution and a minimal README placeholder. This project README provides the intended structure, objective, workflow, dependencies, and expected outputs for a reproducible smart-campus energy prediction solution.
+Released under the [MIT License](./LICENSE).
