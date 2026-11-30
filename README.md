@@ -12,7 +12,11 @@
 
 ## Team
 
-**Team ALT-F4** — Team member names and GitHub links can be added here.
+**Team ALT-F4**  
+Robert Lim Zhi Hao:  
+Robin Teoh Yan Quan:  
+Ian Tan:  
+Liu Tian Ren:   
 
 ## Executive Summary
 
