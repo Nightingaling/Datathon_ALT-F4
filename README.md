@@ -1,14 +1,18 @@
 # Smart Campus Energy Prediction — NTU DATATHON 2026 (Top 10 Finalist)
 
-[![NTU DATATHON 2026](https://img.shields.io/badge/NTU_DATATHON-2026-blue)](#)
-[![Track 1](https://img.shields.io/badge/Track_1-Sustainability-green)](#)
-[![Team](https://img.shields.io/badge/Team-ALT--F4-red)](#)
+[![NTU DATATHON 2026](https://img.shields.io/badge/NTU_DATATHON-2026-blue)]
+[![Track 1](https://img.shields.io/badge/Track_1-Sustainability-green)]
+[![Team](https://img.shields.io/badge/Team-ALT--F4-red)]
 [![Jupyter Notebook](https://img.shields.io/badge/Jupyter-Notebook-orange)](./track1_energy_solution.ipynb)
 [![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 **Team ALT-F4 | Track 1: Sustainability (Smart Campus Analytics)**  
 **Datathon organized by Deep Learning Week (MLDA@EEE, Nanyang Technological University), 3–4 October 2026**  
 **Top 10 Finalist — out of 140 teams / 450+ participants**
+
+## Team
+
+**Team ALT-F4** — Team member names and GitHub links can be added here.
 
 ## Executive Summary
 
@@ -34,7 +38,7 @@ Standardized invalid or impossible entries, including negative occupancy and inv
 Built schedule-based diagnostic models to score incoming data noise as approximately **1.0 train-like** or **1.65 test-like**. Misclassification reached **0% at 1,000 rows** and was **≤1.2% at 100+ rows**. This score defines the mixing weight `f`.
 
 **Stage 3 — Adaptive Gap Imputation**  
-Blended train-only and test-adapted imputers using `f`. Test-adapted imputers learn from test feature distributions only and never use target labels. The regime score ranges from approximately **1.0 train-like** to **1.65 test-like**; it achieved **0% misclassification at 1,000 rows** and **≤1.2% at 100+ rows**.
+Blended train-only and test-adapted imputers using mixing weight `f`. Test-adapted imputers learn from test feature distributions only and never use target labels.
 
 - 2 LightGBM imputers
 - 1 small neural network
@@ -109,6 +113,8 @@ pip install -r requirements.txt
 ```bash
 jupyter notebook track1_energy_solution.ipynb
 ```
+
+Raw competition training/test datasets are not included in this repository. Place them in the expected paths/folder referenced in `track1_energy_solution.ipynb` before running the notebook.
 
 Run the notebook from the beginning. It loads the supplied training and test data, executes the five-stage pipeline, trains the final pooled Ridge model, and generates 3,000 deterministic test predictions. The saved artifacts are `model.pkl` (~25.8 MB) and `predictions.csv` (3,000 predictions). Reloading `model.pkl` in a fresh process reproduces all **3,000/3,000 predictions identically**.
 
