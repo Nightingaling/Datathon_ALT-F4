@@ -7,7 +7,7 @@
 [![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 **Team ALT-F4 | Track 1: Sustainability (Smart Campus Analytics)**  
-**24-hour datathon organized by Deep Learning Week (MLDA@EEE, Nanyang Technological University), 3–4 October 2026**  
+**Datathon organized by Deep Learning Week (MLDA@EEE, Nanyang Technological University), 3–4 October 2026**  
 **Top 10 Finalist — out of 140 teams / 450+ participants**
 
 ## Executive Summary
