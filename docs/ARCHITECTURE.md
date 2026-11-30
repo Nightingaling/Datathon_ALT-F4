@@ -4,27 +4,22 @@
 
 ## Scope and evidence
 
-The repository contains one executable notebook: [`track1_energy_solution.ipynb`](../track1_energy_solution.ipynb). The notebook is an offline, batch-oriented ML experiment and prediction pipeline; it combines EDA, quality checks, feature engineering, training, validation, missingness simulation, final fitting, artifact persistence, reload verification, and robustness demonstrations.
+The repository contains one executable notebook: [`track1_energy_solution.ipynb`](../track1_energy_solution.ipynb). The notebook is an offline, batch-oriented ML workflow comprising EDA, quality checks, feature engineering, training, validation, missingness simulation, final fitting, artifact persistence, reload verification, and robustness demonstrations.
 
-The README describes the same five-stage methodology and reports complete-row 5-fold cross-validation, missing-value robustness, stress tests, public leaderboard results, and saved artifacts. The technical report is supporting project documentation: [`Alt F4 Technical Report (Smart Campus Energy Prediction).pdf`](Alt%20F4%20Technical%20Report%20%28Smart%20Campus%20Energy%20Prediction%29.pdf) and [`Alt F4 Finals Deck Smart Campus Energy Prediction.pdf`](Alt%20F4%20Finals%20Deck%20Smart%20Campus%20Energy%20Prediction.pdf). The architecture below is grounded in the notebook's executable sections and the README's methodology and outputs.
+The README describes the same five-stage methodology and summarizes complete-row 5-fold cross-validation, missing-value robustness, stress tests, public leaderboard results, and output artifacts. The technical report and finals deck are supporting documentation: [`Alt F4 Technical Report (Smart Campus Energy Prediction).pdf`](Alt%20F4%20Technical%20Report%20%28Smart%20Campus%20Energy%20Prediction%29.pdf) and [`Alt F4 Finals Deck Smart Campus Energy Prediction.pdf`](Alt%20F4%20Finals%20Deck%20Smart%20Campus%20Energy%20Prediction.pdf).
 
-The competition CSVs are **not stored in the repository**. The notebook loads `Track 1 Training Dataset.csv` and `Track 1 Testing Dataset.csv` in cell `ede18b3a`. If they are absent in Google Colab, that cell offers the notebook file-upload widget. The notebook's final executed workflow writes `predictions.csv`, serializes `model.pkl`, reloads the serialized bundle, and verifies that reloaded predictions equal the in-memory predictions exactly.
+The raw competition files, `Track 1 Training Dataset.csv` and `Track 1 Testing Dataset.csv`, are not committed. Cell `ede18b3a` reads them from the working directory and invokes the Colab upload fallback if missing. The notebook generates `predictions.csv` and `model.pkl`; these are generated artifacts and are not committed to the repository.
 
 ## Architecture style
 
-This is a **batch-sequential architecture**, implemented as a **pipe-and-filter variant**:
+This is **batch sequential (data-flow style), a close relative of pipe-and-filter**. EDA and data-quality analysis inform the modeling flow; cleaned rows pass through five conceptual prediction stages, while validation and stress analysis branch off for evaluation. Final fitting writes a reusable model bundle and test predictions.
 
-- EDA and quality checks produce evidence about the training/test regimes.
-- The five prediction stages execute sequentially on labeled or unlabeled feature rows.
-- Validation, missingness simulation, stress tests, and robustness checks run as separate branches from the normal prediction path.
-- Final fitting produces a persisted model bundle and test predictions as offline artifacts.
+It deviates from pure pipe-and-filter in two ways:
 
-It deviates from pure pipe-and-filter in two principal ways:
+1. **Shared control signal:** the regime detector computes mixing weight `f`; Stage 3 uses it to blend train-only and test-adapted imputers, and Stage 5 uses it to scale gap-row correction.
+2. **Persisted artifacts and reload:** final fitting serializes the bundle to `model.pkl` and writes `predictions.csv`; the notebook reloads the model and checks prediction equality.
 
-1. **Shared control signal:** the regime detector computes the mixing weight `f`. Stage 3 uses `f` to blend train-only and test-adapted imputers, while Stage 5 uses `f` to scale gap-row correction.
-2. **Persisted state:** the notebook serializes the final fitted bundle to `model.pkl` and writes `predictions.csv`. The bundle is reloaded and checked within the same notebook rather than sent through a separate runtime service.
-
-The notebook may run in Google Colab, but it has no UI or server architecture: there are exploratory widgets and data displays, but prediction is a batch notebook execution.
+The process is offline and notebook-executed, with no server. Colab/Notebook widgets support exploration and presentation, not a deployed prediction UI.
 
 ## Diagram
 
@@ -32,98 +27,111 @@ The notebook may run in Google Colab, but it has no UI or server architecture: t
 flowchart LR
     train[(Raw training CSV<br/>Track 1 Training Dataset.csv)]
     test[(Raw test CSV<br/>Track 1 Testing Dataset.csv)]
+    model[(model.pkl<br/>generated bundle)]
+    predictions[(predictions.csv<br/>id + prediction)]
 
+    eda["EDA and quality checks<br/>missingness, distributions, validity, regime shift"]
     clean["Stage 1: Data Cleaning<br/>sanitize invalid / impossible values"]
     regime["Stage 2: Regime Detection<br/>schedule residuals + regime weight"]
     f(("Mixing weight f"))
     impute["Stage 3: Adaptive Gap Imputation<br/>LightGBM x2 + MLP; train-only LightGBM"]
     ridge["Stage 4: Pooled Ridge Regression<br/>harmonic time + building intercepts"]
-    calibrate["Stage 5: Calibration<br/>gap correction scaled by 1 + s_extra × f"]
+    calibrate["Stage 5: Calibration<br/>gap correction: p3 + (1 + s_extra × f) × (p - p3)"]
+    fit["fit_bundle<br/>fit Ridge, linear-gap, imputer, schedule models"]
+    reload["Reload check<br/>pickle.load + exact prediction equality"]
+    cv["Complete-row 5-fold CV<br/>baselines, pooled Ridge, time-feature ablation"]
+    gapEval["Gap-pattern simulation<br/>train-like and test-like held-out rows"]
+    stress["Stress / robustness checks<br/>15% / 30% gaps, extremes, unseen building"]
 
-    model[(model.pkl<br/>serialized fitted bundle)]
-    output[(predictions.csv<br/>id + prediction)]
-
-    cv["Evaluation: 5-fold CV<br/>complete training rows"]
-    gapEval["Gap simulation<br/>real missingness patterns"]
-    stress["Stress tests<br/>15% / 30% gaps, extremes, unseen building"]
-
-    train -->|"labeled feature / target rows"| clean
-    test -->|"test feature rows"| clean
-    clean -->|"sanitized training and test features"| regime
-    regime -.->|"control signal f"| f
-    clean -->|"sanitized features + missingness mask"| impute
-    f -.->|"blend train-only and adapted imputers"| impute
+    train -->|"training rows + target"| eda
+    test -->|"test features"| eda
+    eda -->|"raw train/test tables"| clean
+    train -->|"labeled training rows"| fit
+    test -->|"unlabeled test inputs"| fit
+    clean -->|"sanitized rows"| regime
+    clean -->|"sanitized features + gap mask"| impute
+    regime -.->|"control f"| f
+    f -.->|"imputer blend weight"| impute
     impute -->|"imputed features"| ridge
-    ridge -->|"base predictions + gap-row mask"| calibrate
-    f -.->|"gap-row correction scaling"| calibrate
-    calibrate -->|"calibrated test predictions"| output
-    ridge -->|"Ridge, imputer, regime, and metadata bundle"| model
+    ridge -->|"imputed prediction p and gap mask"| calibrate
+    f -.->|"correction scale"| calibrate
+    calibrate -->|"calibrated test predictions"| predictions
 
-    train -->|"complete labeled rows"| cv
-    train -->|"held-out complete rows + gap patterns"| gapEval
-    test -->|"test-like stress scenarios"| gapEval
-    gapEval -->|"15% / 30% missingness scenarios"| stress
+    regime -->|"schedule detector"| fit
+    impute -->|"fitted imputers"| fit
+    ridge -->|"fitted pooled and linear Ridge models"| fit
+    calibrate -->|"calibration setting"| fit
+    fit -->|"pickle.dump(bundle)"| model
+    model -->|"pickle.load(bundle)"| reload
+    predictions -->|"in-memory predictions for comparison"| reload
+
+    train -->|"complete rows"| cv
+    train -->|"held-out labeled rows"| gapEval
+    test -->|"real gap-pattern frequencies / test-like inputs"| gapEval
+    cv -->|"CV metrics"| stress
+    gapEval -->|"extra-error comparisons"| stress
 
     classDef data fill:#e8f1fb,stroke:#336699,stroke-width:1px;
     classDef stage fill:#eaf5e9,stroke:#438443,stroke-width:1px;
     classDef control fill:#fff4d6,stroke:#ad7b00,stroke-width:1px;
     classDef evaluation fill:#f3eafa,stroke:#76519a,stroke-width:1px;
 
-    class train,test,model,output data;
-    class clean,regime,impute,ridge,calibrate stage;
+    class train,test,model,predictions data;
+    class clean,regime,impute,ridge,calibrate,fit,reload stage;
     class f control;
-    class cv,gapEval,stress evaluation;
+    class eda,cv,gapEval,stress evaluation;
 ```
 
-**Legend:** Solid arrows carry data or persisted artifacts. Dashed arrows carry the shared control signal `f`. Cylinders represent CSV or serialized artifacts. Rounded rectangles are notebook stages or evaluation components. The CV, gap, and stress branches are evaluation-only and do not sit on the normal prediction flow.
+**Legend:** Solid arrows carry rows, fitted model components, predictions, or persisted artifacts. Dashed arrows carry the shared control value `f`. Cylinders denote CSV/artifact files; rounded rectangles denote processing, fitting, reload, or evaluation components. Evaluation components branch from data/results and do not lie on the final prediction path.
 
 ## Components
 
 | Component | Responsibility | Inputs | Outputs | Evidence |
 |---|---|---|---|---|
-| Raw competition data loader | Read training and test datasets and expose a Colab upload fallback. | `Track 1 Training Dataset.csv`; `Track 1 Testing Dataset.csv`. | `train` and `test` DataFrames. | `track1_energy_solution.ipynb`, cell `ede18b3a`. |
-| EDA and quality checks | Quantify missingness, distributions, correlations, duplicates, invalid values, building coverage, and regime shift. | Raw train/test DataFrames. | Diagnostic tables and charts; cleaned analysis evidence. | `track1_energy_solution.ipynb`, cells `783b176c`, `8f83c131`, `1bc3c0c5`, `0eaf08d9`, `2f7b4dd4`, `9f747c7c`, and subsequent quality-check cells. |
-| Stage 1: Data Cleaning | Coerce unusable numeric values to missing, flag out-of-range values, and normalize categories. | Raw training/test feature rows. | Sanitized DataFrame without invalid numeric or timestamp values. | `track1_energy_solution.ipynb`, Section 2 toolkit: `sanitize` and its initial imports/constants cell. |
-| Stage 2: Regime Detection | Fit schedule models on training data, estimate residual noise, and derive mixing weight `f`. | Sanitized rows and schedule features. | Regime statistic, usable-row count, `f` in `[0,1]`. | `track1_energy_solution.ipynb`, `_sched_X`, `fit_schedule_models`, `regime_statistic`, and `regime_weight` in the regime-detector section. |
-| Stage 3: Adaptive Gap Imputation | Fit missing-input models from observed inputs and blend test-adapted members with a train-only member according to `f`. Test-adapted fitting uses test input features only; no test `energy_usage` is available or used. | Train inputs, public test inputs, missingness mask, `f`. | Complete imputed feature rows. | `track1_energy_solution.ipynb`, `MEMBERS`, `fit_imputers`, and `impute` in the imputation section. |
-| Stage 4: Pooled Ridge Regression | Use harmonic time features, building-type pooled slopes, and building-specific intercept fallback behavior to predict energy. | Imputed features and labeled training targets for fitting. | Ridge predictions and fitted bundle models. | `track1_energy_solution.ipynb`, `smooth_time`, `bld_dummies`, `fit_ridge_models`, `predict_ridge_models`, `fit_full_ridge`, and `predict_full_ridge`. |
-| Stage 5: Calibration | Replace linear-guess energy estimates on gap rows with imputed-prediction corrections at strength `1 + 0.15 × f`, then clip to the bundle target range. | Ridge prediction, linear guess, original gap mask, `f`, `s_extra`. | Calibrated gap-row predictions. | `track1_energy_solution.ipynb`, `predict_energy` and `S_EXTRA = 0.15`; README's five-stage methodology. |
-| Complete-row 5-fold CV branch | Compare baselines and pooled Ridge on complete training rows without using gap-row rows in the primary model comparison. | Complete training rows. | RMSE, MAE, R² and ablation results. | `track1_energy_solution.ipynb`, Section 4 (`folds_c`, `report`, `oof_full`, dummy-versus-harmonic ablation). |
-| Gap-pattern simulation branch | Hide real missingness patterns in held-out train/test-like rows and compare linear guessing, adapted imputers, train-only imputers, and final adaptive prediction. | Complete held-out rows and public-test missing-pattern frequencies. | Extra squared error by regime and method. | `track1_energy_solution.ipynb`, Section 5, `simulate`, `res_test`, `res_train`, and `gap_patterns`. |
-| Stress-test branch | Test detector reliability, 15%/30% missingness per column, unusual and extreme inputs, and unseen buildings. | Held-out/synthetic rows and robustness cases. | Stress tables and RMSE/finite-output checks. | `track1_energy_solution.ipynb`, detector subset test, `mask_rate` stress test, and robustness/unseen-building sections. |
-| Final bundle fitter | Assemble buildings, building-type maps, Ridge models, linear-gap models, imputer models, schedule models, target range, and calibration setting. | All training labels and public test input features. | In-memory fitted bundle. | `track1_energy_solution.ipynb`, `fit_bundle(train, test, compress=True)` in Section 6. |
-| Model artifact | Serialize the fitted bundle for reuse outside the training execution. | Final fitted bundle. | `model.pkl`. | `track1_energy_solution.ipynb`, `pickle.dump(bundle, f)` in Section 6; README Reproduction. |
-| Prediction writer | Generate one test prediction per input row and persist a two-column submission. | Final bundle and test feature DataFrame. | `predictions.csv` with `id` and `prediction`; 3,000 rows in the competition dataset. | `track1_energy_solution.ipynb`, `submission.to_csv("predictions.csv", index=False)` in Section 6. |
-| Artifact reload check | Reload `model.pkl` and repeat prediction to verify deterministic reproduction. | Serialized bundle and test features. | Exact equality of reloaded predictions and in-memory predictions. | `track1_energy_solution.ipynb`, `pickle.load`, reload assertion, and print output in Section 6. |
+| Raw competition data loader | Load labeled train and test datasets; upload from Colab if either file is absent. | `Track 1 Training Dataset.csv`; `Track 1 Testing Dataset.csv`. | `train`, `test` DataFrames. | `track1_energy_solution.ipynb`, cell `ede18b3a`. |
+| EDA and quality checks | Examine missingness, distributions, correlations, duplicates, valid ranges, building/type coverage, and unusual values. | Raw train/test DataFrames. | Diagnostic tables and charts. | Cells `8f83c131`, `0eaf08d9`, `2f7b4dd4`, `9f747c7c`; quality checks immediately following Section 1b in the notebook's cells. |
+| Stage 1: Data Cleaning | Coerce numeric inputs, convert invalid/out-of-range values to missing, and normalize day/building strings. | Raw feature rows. | Sanitized rows with invalid values represented as missing. | Section 2 toolkit: imports/constants and `sanitize` definition cell. |
+| Stage 2: Regime Detection | Fit schedule models, estimate standardized residual noise, and derive `f`; insufficient evidence defaults to test-like. | Sanitized schedule/weather/building features and observed occupancy/previous usage. | Schedule bundle, regime statistic, row count, `f`. | Regime detector section: `_sched_X`, `fit_schedule_models`, `regime_statistic`, `regime_weight` definitions. |
+| Stage 3: Adaptive Gap Imputation | Fit missing-pattern imputers and blend public-test-adapted members with a train-only member using `f`; test adaptation uses input columns only. | Train inputs, test inputs without labels, current features, `f`. | Imputed features and fitted imputer bundle. | Imputer section: `MEMBERS`, `imputer_combos`, `fit_imputers`, `impute` definitions. |
+| Stage 4: Pooled Ridge Regression | Fit/predict building-type pooled Ridge models with harmonic time features and building-specific intercepts; provide unseen-building fallbacks. | Imputed inputs and training target. | Fitted Ridge models and energy predictions. | Ridge/toolkit section: `smooth_time`, `bld_dummies`, `fit_ridge_models`, `predict_ridge_models`, `fit_full_ridge`, `predict_full_ridge` definitions. |
+| Stage 5: Calibration | Apply the exact gap-row update `p[gap] = p3 + (1.0 + s_extra * f) * (p[gap] - p3)`, then clip to the target range. This scales the difference between the linear guess `p3` and the imputed Ridge prediction; it does not replace the prediction with `p3`. | Base predictions `p`, linear guess `p3`, gap-row mask, `f`, `s_extra`. | Calibrated predictions. | Predictor section: `S_EXTRA` and `predict_energy` definitions. |
+| Complete-row 5-fold CV | Compare baseline predictions and pooled Ridge on complete training rows; compare dummy time features to smooth harmonics. | Complete labeled training rows. | RMSE, MAE, R² and ablation comparison. | Section 4 cells: `folds_c`, `report`, baseline/OOF Ridge loops, `time_dummies`, `abl` and `abl_df`. |
+| Gap-pattern simulation | Hide test-like missing patterns in held-out complete rows and compare linear guesses, adapted/train-only imputers, and final adaptive predictions across train-like and test-like regimes. | Training rows, held-out rows, public-test gap-pattern frequencies, unlabeled test inputs. | Extra squared-error comparison table and plot. | Section 5 cells defining `real_patterns`, `simulate`, `folds_testlike`, `folds_trainlike`, `res_test`, and `res_train`. |
+| Stress and robustness checks | Evaluate detector size sensitivity, 15%/30% input masking, unusual/invalid inputs, and unseen-building fallback. | Held-out or simulated rows and robustness scenarios. | Detector table, missingness stress metrics, finite predictions, unseen-building RMSE. | Section 5 detector/stress cells (`mask_rate`, `stress`); Section 7 robustness cases and unseen-building refit. |
+| Final bundle fitter | Assemble building metadata, target range, full and gap-pattern Ridge models, imputers, schedule models, and calibration setting. | Full labeled training DataFrame and test input DataFrame. | In-memory fitted bundle. | Section 6 final fit cell: `bundle = fit_bundle(train, test, compress=True)`. |
+| Model persistence | Serialize the fitted bundle for reuse. | Final bundle. | `model.pkl`. | Section 6 cell containing `pickle.dump(bundle, f)` and file-size report. |
+| Prediction writer | Apply the final bundle to the public test set and create the competition submission. | Test DataFrame and final bundle. | `predictions.csv` with `id` and `prediction`. | Section 6 final-fit cell: `predict_energy`, submission construction, validation assertions, and `submission.to_csv`. |
+| Reload check | Reload the persisted bundle and verify predictions exactly match the in-memory output. | `model.pkl`, test features, original predictions. | Exact-equality assertion and deterministic reproduction message. | Section 6 reload cell: `pickle.load`, `del bundle`, `np.array_equal` assertion. |
 
 ## Supporting files
 
-- `README.md`: methodology, headline results, reproduction instructions, repository inventory, and real-world impact.
-- `requirements.txt`: Python dependencies for notebook execution.
-- `assets/Analysis Figure.png`: regime shift, model-comparison, and missing-value-cost summary.
-- `docs/Alt F4 Technical Report (Smart Campus Energy Prediction).pdf`: technical proposal/report supporting the project narrative.
-- `docs/Alt F4 Finals Deck Smart Campus Energy Prediction.pdf`: final-round presentation.
+- `README.md`: methodology, evaluation summary, reproduction instructions, repository inventory, and sustainability impact.
+- `requirements.txt`: Python dependencies.
+- `assets/Analysis Figure.png`: regime-shift, model-comparison, and missing-value-cost summary.
+- `docs/Alt F4 Technical Report (Smart Campus Energy Prediction).pdf`: technical proposal/report.
+- `docs/Alt F4 Finals Deck Smart Campus Energy Prediction.pdf`: presentation deck.
 - `LICENSE`: MIT license.
-- Competition CSV files: referenced by the notebook but not committed to the repository.
+- Raw competition CSVs: required inputs, not committed to the repository.
+- `model.pkl` and `predictions.csv`: generated outputs, not committed to the repository.
 
 ## Non-functional requirements
 
-- **Modularity:** the notebook isolates cleaning, Ridge, imputation, regime, calibration, evaluation, and bundle-fitting functions, but they share notebook state and execute sequentially.
-- **Testability:** 5-fold complete-row CV, gap-pattern simulation, 15%/30% missingness stress tests, unseen-building checks, and reload assertions support validation.
-- **Reproducibility:** fixed seeds, serialized bundle state, deterministic prediction code, and reload equality support exact reproduction; raw CSV availability remains a required external prerequisite.
-- **Robustness to missing data:** sanitization, missing-pattern imputers, test-adapted/train-only blending, and gap-row correction address missing and invalid inputs.
-- **Maintainability:** named stages and toolkit functions make the system readable, while notebook-global variables and sequential cell execution can make it sensitive to out-of-order or partial execution.
+- **Modularity:** named functions and sections separate cleaning, regime detection, imputation, regression, calibration, evaluation, and artifact management, while sharing notebook state.
+- **Testability:** complete-row CV, gap-pattern simulation, missingness stress tests, unseen-building checks, and exact reload equality provide complementary validation.
+- **Reproducibility:** fixed seeds, persisted model contents, and exact prediction equality after reload support deterministic reproduction, provided the raw CSVs and dependencies are available.
+- **Robustness to missing data:** sanitization, missing-pattern-specific imputation, train/test regime blending, and calibrated gap-row corrections explicitly handle missing or invalid values.
+- **Maintainability:** named stages, clear sections, and supporting documentation aid comprehension; shared notebook state and sequential execution make out-of-order runs a risk.
 
 ## Limitations
 
-1. **Notebook/shared-state coupling:** all stages use shared Python variables and must run from the beginning or in the intended environment order; conceptual stage boundaries do not provide process isolation.
-2. **Test-adaptation dependency:** test-adapted imputers depend on access to unlabeled test feature distributions and cannot guarantee performance under regimes not represented by available data.
-3. **External artifact/data prerequisites:** raw competition CSVs and `model.pkl` are external to the repository, so a fresh execution cannot independently generate and immediately reload the complete solution without supplying those inputs.
-4. **High-missingness and extreme-regime uncertainty:** stress tests show graceful degradation, but unseen noise, extreme inputs, or novel building types remain extrapolation conditions that cannot be guaranteed.
+1. **Notebook/shared-state coupling:** stages are conceptually separated but share one notebook's state; execution order and existing variables matter.
+2. **Test-adaptation dependency:** test-adapted imputers require unlabeled test feature distributions and cannot guarantee performance under regimes not represented by available data.
+3. **External input dependency, generated artifacts:** only the raw competition CSVs are external prerequisites. The notebook generates `model.pkl` with `pickle.dump`, reloads it in the same notebook, and generates `predictions.csv`; neither generated artifact is committed to the repository.
+4. **Regime uncertainty:** stress checks cover selected missingness rates and unusual cases but cannot guarantee behavior for all unseen noise regimes, extreme inputs, or novel building types.
 
 ## References
 
-- [`track1_energy_solution.ipynb`](../track1_energy_solution.ipynb): one notebook containing EDA, quality checks, all toolkit functions, CV, gap simulation, stress tests, final fit, artifact persistence, reload verification, and robustness checks.
-- [`README.md`](../README.md): methodology, evaluation highlights, results, and reproduction instructions.
+- [`track1_energy_solution.ipynb`](../track1_energy_solution.ipynb): input cell `ede18b3a`; EDA cells `8f83c131`, `0eaf08d9`, `2f7b4dd4`, `9f747c7c`; Sections 2–7 for toolkit, regime-shift analysis, CV, gap simulation, final fitting, persistence, reload, and robustness.
+- [`README.md`](../README.md): five-stage method, results/evaluation, repository structure, and reproduction.
 - [`Alt F4 Technical Report (Smart Campus Energy Prediction).pdf`](Alt%20F4%20Technical%20Report%20%28Smart%20Campus%20Energy%20Prediction%29.pdf): technical report.
-- [`Alt F4 Finals Deck Smart Campus Energy Prediction.pdf`](Alt%20F4%20Finals%20Deck%20Smart%20Campus%20Energy%20Prediction.pdf): final-round presentation.
+- [`Alt F4 Finals Deck Smart Campus Energy Prediction.pdf`](Alt%20F4%20Finals%20Deck%20Smart%20Campus%20Energy%20Prediction.pdf): finals deck.
